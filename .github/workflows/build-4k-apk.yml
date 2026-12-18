@@ -1,0 +1,236 @@
+name: Build Native Godot 4 4K Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-4k-native-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Blender, Godot, Archive & Sign dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unrar p7zip-full assimp-utils zstd unzip libxrender1 libxi6 libxxf86vm1 libxfixes3 libxkbcommon0 libsm6 libgl1 libfontconfig1 libxcursor1 libxinerama1 libxrandr2
+
+      - name: Cache Blender 5.0.1
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: ~/blender-5.0.1
+          key: blender-5.0.1-linux-x64-v1
+
+      - name: Download Blender 5.0.1 if not cached
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          curl -fSL "https://download.blender.org/release/Blender5.0/blender-5.0.1-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+          mkdir -p ~/blender-5.0.1
+          tar -xf /tmp/blender.tar.xz --strip-components=1 -C ~/blender-5.0.1
+          rm -f /tmp/blender.tar.xz
+
+      - name: Cache Godot 4.3-stable & Android Export Templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot-4.3
+            ~/.local/share/godot/export_templates/4.3.stable
+          key: godot-4.3-stable-android-v1
+
+      - name: Download Godot 4.3-stable & Export Templates if not cached
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot-4.3 ~/.local/share/godot/export_templates/4.3.stable
+          curl -fSL "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -oq /tmp/godot.zip -d ~/godot-4.3
+          mv ~/godot-4.3/Godot_v4.3-stable_linux.x86_64 ~/godot-4.3/godot
+          chmod +x ~/godot-4.3/godot
+          rm -f /tmp/godot.zip
+
+          curl -fSL "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          unzip -oq /tmp/templates.tpz -d /tmp/tpz_ext
+          mv /tmp/tpz_ext/templates/* ~/.local/share/godot/export_templates/4.3.stable/
+          rm -rf /tmp/templates.tpz /tmp/tpz_ext
+
+      - name: Download & reassemble raw 4K source bundles from raw-4k-sources-v1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/raw /tmp/raw/glbs /tmp/raw/sophia /tmp/raw/fir /tmp/raw/sfcity /tmp/raw/vw /tmp/raw/heroes /tmp/raw/work
+          gh release download raw-4k-sources-v1 --repo "${{ github.repository }}" --dir /tmp/raw
+          for base in fullres_glbs.tar.zst sophia_4k.zip fir_4k.zip sfcity_4k.zip vehicles_weapons_blends.tar hero_blends.tar; do
+            if ls /tmp/raw/"$base".part_* >/dev/null 2>&1; then
+              echo "Reassembling $base..."
+              cat /tmp/raw/"$base".part_* > /tmp/raw/"$base"
+              rm -f /tmp/raw/"$base".part_*
+            fi
+          done
+          tar --use-compress-program=zstd -xf /tmp/raw/fullres_glbs.tar.zst -C /tmp/raw/glbs
+          unzip -oq /tmp/raw/sophia_4k.zip -d /tmp/raw/sophia
+          unzip -oq /tmp/raw/fir_4k.zip -d /tmp/raw/fir
+          unzip -oq /tmp/raw/sfcity_4k.zip -d /tmp/raw/sfcity
+          tar -xf /tmp/raw/vehicles_weapons_blends.tar -C /tmp/raw/vw
+          tar -xf /tmp/raw/hero_blends.tar -C /tmp/raw/heroes
+          mkdir -p /tmp/raw/work/corvette /tmp/raw/work/grass /tmp/raw/work/laptop /tmp/raw/work/tank
+          unrar x -o+ -y /tmp/raw/vw/Corvette_C7_BLEND.rar /tmp/raw/work/corvette/
+          unzip -oq /tmp/raw/vw/grass-and-grass-dry.zip -d /tmp/raw/work/grass/
+          unrar x -o+ -y /tmp/raw/vw/Dell_Laptop_FBX.rar /tmp/raw/work/laptop/
+          unrar x -o+ -y /tmp/raw/vw/fbx.rar /tmp/raw/work/tank/
+          ls -lh /tmp/raw/glbs /tmp/raw/sophia /tmp/raw/fir /tmp/raw/heroes
+
+      - name: Process ALL 32 4K Assets through Real Blender 5.0.1 Rig+Bake+PBR Pipeline
+        run: |
+          BLENDER=~/blender-5.0.1/blender
+          mkdir -p assets/4k assets/images
+          cp /tmp/raw/glbs/media_1797585515515_89bc83d0.jpg assets/images/banner_anime.jpg
+          cp /tmp/raw/glbs/media_1797585380862_f075038e.jpg assets/images/banner_candy.jpg
+
+          run_blend() {
+            local IN="$1" OUT="$2" KIND="$3" TRIS="$4" TEX="$5" TDIR="${6:-}"
+            echo "=== Blender 4K: $(basename "$IN") -> $OUT ==="
+            if [ -n "$TDIR" ]; then
+              "$BLENDER" -b --factory-startup --python scripts/blender_4k_pipeline.py -- --input "$IN" --out "$OUT" --kind "$KIND" --max-tris "$TRIS" --max-tex "$TEX" --tex-dir "$TDIR"
+            else
+              "$BLENDER" -b --factory-startup --python scripts/blender_4k_pipeline.py -- --input "$IN" --out "$OUT" --kind "$KIND" --max-tris "$TRIS" --max-tex "$TEX"
+            fi
+          }
+
+          # 1. 11 Original Full-Res Textured GLB Heroes (75K tris, 4K textures, 6 skeletal animations!)
+          run_blend /tmp/raw/glbs/3d-anime-character-with-mask-and-blue-accents.glb      assets/4k/hero_mask_blue.glb       hero 75000 4096
+          run_blend /tmp/raw/glbs/3d-anime-male-character-with-demon-mask-and-horns.glb  assets/4k/hero_demon_horns.glb     hero 80000 4096
+          run_blend /tmp/raw/glbs/3d-anime-schoolgirl-with-pigtails.glb                  assets/4k/hero_pigtails.glb        hero 75000 4096
+          run_blend /tmp/raw/glbs/3d-anime-girl-with-long-brown-hair.glb                 assets/4k/hero_brown_hair.glb      hero 75000 4096
+          run_blend /tmp/raw/glbs/3d-anime-boy-in-school-uniform.glb                     assets/4k/hero_school_boy.glb      hero 75000 4096
+          run_blend /tmp/raw/glbs/3d-anime-schoolgirl-holding-assault-rifle.glb          assets/4k/hero_assault_girl.glb    hero 65000 4096
+          run_blend /tmp/raw/glbs/3d-anime-character-in-bomber-jacket-and-jeans.glb      assets/4k/hero_bomber_jacket.glb   hero 65000 4096
+          run_blend /tmp/raw/glbs/3d-anime-character-with-long-blonde-hair-and-white-dress.glb assets/4k/hero_blonde_dress.glb hero 65000 4096
+          run_blend /tmp/raw/glbs/3d-anime-girl-in-black-hoodie-and-cargo-pants.glb      assets/4k/hero_hoodie_cargo.glb    hero 65000 4096
+          run_blend /tmp/raw/glbs/3d-anime-character-in-casual-clothing.glb              assets/4k/hero_casual.glb          hero 65000 4096
+          run_blend /tmp/raw/glbs/3d-layered-papercraft-anime-boy-figure.glb             assets/4k/hero_papercraft_boy.glb  hero 60000 4096
+
+          # 2. Sophia 4K RenderPeople Animated FBX + Real 4K Dif/Norm/Gloss
+          SOPHF=$(find /tmp/raw/sophia -iname '*.FBX' | head -n 1)
+          run_blend "$SOPHF" assets/4k/hero_sophia.glb sophia 80000 4096 /tmp/raw/sophia
+
+          # 3. 7 Blender .blend Hero Characters (65K tris, 2K Cycles AO+Cloth Bake, 6 animations!)
+          run_blend /tmp/raw/heroes/Boy2.blend                  assets/4k/hero_boy2.glb            hero 65000 2048
+          run_blend /tmp/raw/heroes/FantasyGirl.blend           assets/4k/hero_fantasy_girl.glb    hero 65000 2048
+          run_blend /tmp/raw/heroes/FuturisticGirl.blend        assets/4k/hero_futuristic_girl.glb hero 65000 2048
+          run_blend /tmp/raw/heroes/GoldenDressGirl.blend       assets/4k/hero_golden_dress.glb    hero 65000 2048
+          run_blend /tmp/raw/heroes/GothicDressGirl.blend       assets/4k/hero_gothic_dress.glb    hero 65000 2048
+          run_blend /tmp/raw/heroes/RedTechwearGirl.blend       assets/4k/hero_red_techwear.glb    hero 65000 2048
+          run_blend /tmp/raw/heroes/WhiteWeddingDressGirl.blend assets/4k/hero_white_wedding.glb   hero 65000 2048
+
+          # 4. Vehicles (High-Poly 4K)
+          run_blend /tmp/raw/glbs/3d-modified-dark-blue-sedan-with-anime-decals.glb assets/4k/car_sedan_anime.glb vehicle 85000 4096
+          CORV=$(find /tmp/raw/work/corvette -iname '*.blend' | head -n 1)
+          run_blend "$CORV" assets/4k/car_corvette_c7.glb vehicle 85000 4096
+          assimp export /tmp/raw/vw/r8.fbx /tmp/raw/work/r8_conv.obj
+          run_blend /tmp/raw/work/r8_conv.obj assets/4k/car_audi_r8.glb vehicle 75000 4096
+          TANKF=$(find /tmp/raw/work/tank -iname '*.fbx' | head -n 1)
+          run_blend "$TANKF" assets/4k/car_tank_cascavel.glb vehicle 65000 2048 /tmp/raw/work/tank
+
+          # 5. Weapons
+          run_blend /tmp/raw/glbs/cgtrader_optimized_Glock17.fbx assets/4k/wpn_glock.glb weapon 15000 2048
+          run_blend /tmp/raw/vw/AK-74_pack.fbx assets/4k/wpn_ak74.glb weapon 25000 2048
+          run_blend /tmp/raw/vw/MP+40.blend assets/4k/wpn_mp40.glb weapon 20000 2048
+
+          # 6. City Skyline, 4K Fir Tree & Props
+          SFC=$(find /tmp/raw/sfcity -iname '*.blend' | head -n 1)
+          run_blend "$SFC" assets/4k/city_sf.glb city 55000 2048
+          TREEB=$(find /tmp/raw/fir -iname '*.blend' | head -n 1)
+          run_blend "$TREEB" assets/4k/env_fir_tree.glb tree4k 28000 4096 /tmp/raw/fir
+          GRASSF=$(find /tmp/raw/work/grass -iname 'gras-long.obj' | head -n 1)
+          run_blend "$GRASSF" assets/4k/env_grass.glb foliage 4500 1024 /tmp/raw/work/grass
+          run_blend /tmp/raw/vw/Light+Pack.blend assets/4k/prop_light_pack.glb lightpack 10000 1024
+          run_blend /tmp/raw/vw/fone+blend.blend assets/4k/prop_phone.glb prop 12000 1024
+          LAPF=$(find /tmp/raw/work/laptop -iname '*.fbx' | head -n 1)
+          run_blend "$LAPF" assets/4k/prop_laptop.glb prop 12000 2048 /tmp/raw/work/laptop
+          run_blend /tmp/raw/glbs/Office_Drink_Machines.obj assets/4k/prop_vending.glb prop 8000 1024
+
+          echo "=== Verify Rigged Animations & Sizes ==="
+          python3 - <<'PYCHECK'
+          import json, struct, glob, os
+          for p in sorted(glob.glob("assets/4k/*.glb")):
+              with open(p, "rb") as f:
+                  f.read(12)
+                  clen, _ = struct.unpack("<II", f.read(8))
+                  g = json.loads(f.read(clen))
+              anims = [a.get("name","") for a in g.get("animations",[])]
+              print(f"{os.path.basename(p):28s} {os.path.getsize(p)/(1024*1024):5.2f} MB  anims={anims}")
+          PYCHECK
+          du -sh assets/4k assets/images
+
+      - name: Import Assets in Godot 4.3 (ASTC/ETC2 VRAM Compression) & Run Verification
+        run: |
+          GODOT=~/godot-4.3/godot
+          echo "=== Importing 4K assets into Godot 4.3 Mobile ==="
+          "$GODOT" --headless --path . --import || true
+          echo "=== Running GDScript Asset & Physics Verification ==="
+          "$GODOT" --headless --path . --script res://scripts/verify_project.gd
+          echo "=== Booting Main Scene Headless Smoke Test ==="
+          "$GODOT" --headless --path . --quit-after 8
+
+      - name: Setup Android SDK Settings, Keystore & Export Native Signed APK
+        run: |
+          GODOT=~/godot-4.3/godot
+          mkdir -p "$HOME/.android" "$HOME/.config/godot"
+          if [ ! -f "$HOME/.android/anime4k-release.jks" ]; then
+            keytool -genkey -v \
+              -keystore "$HOME/.android/anime4k-release.jks" \
+              -storepass "anime4kpassword" \
+              -alias "anime4k" \
+              -keypass "anime4kpassword" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Anime City 4K Native, O=Anime4K, C=IN"
+          fi
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkey -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass "android" \
+              -alias "androiddebugkey" \
+              -keypass "android" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug, O=Android, C=US"
+          fi
+
+          SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Using Android SDK: $SDK_PATH"
+          cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<ESEOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$SDK_PATH"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          ESEOF
+
+          sed -i "s|keystore/release=\"\"|keystore/release=\"$HOME/.android/anime4k-release.jks\"|" export_presets.cfg
+          sed -i "s|keystore/debug=\"\"|keystore/debug=\"$HOME/.android/debug.keystore\"|" export_presets.cfg
+
+          "$GODOT" --headless --path . --export-release "Android" Anime-City-4K-Native-v1.0.0.apk
+          ls -lh Anime-City-4K-Native-v1.0.0.apk
+          unzip -tq Anime-City-4K-Native-v1.0.0.apk
+          APKSIGNER=$(find "$SDK_PATH/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose Anime-City-4K-Native-v1.0.0.apk | head -n 25
+          fi
+
+      - name: Upload & Publish GitHub Release v1.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.0"
+          APK="Anime-City-4K-Native-v1.0.0.apk"
+          NOTES="Anime City 4K Native v1.0.0 — 100% Native Godot 4.3 Mobile (Vulkan + GLES3 fallback, ZERO WebView!). Includes 19 Animated 4K/2K Characters, Corvette C7, Audi R8 Crimson, Anime 4K GT Sedan, EE-9 Cascavel & Panzer-X Tanks, Glock-17/AK-74/MP-40, 4K Douglas Fir Forest, San Francisco Skyline & Native WebSocket Multiplayer."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" --title "Anime City 4K Native ${TAG}" --notes "$NOTES"
+          fi

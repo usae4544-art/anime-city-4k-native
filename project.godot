@@ -1,0 +1,41 @@
+; Engine configuration file.
+; Generated for Anime City 4K Native (Godot 4.3 Mobile Vulkan/GLES3)
+
+config_version=5
+
+[application]
+
+config/name="Anime City 4K Native"
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.3", "Mobile")
+boot_splash/bg_color=Color(0.0235, 0.0549, 0.1412, 1)
+boot_splash/show_image=false
+
+[autoload]
+
+GameState="*res://scripts/game_state.gd"
+
+[display]
+
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/size/mode=3
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=0
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=false
+pointing/emulate_mouse_from_touch=true
+
+[rendering]
+
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+rendering/rendering_device/fallback_to_opengl3=true
+rendering/anti_aliasing/quality/msaa_3d=1
+rendering/textures/vram_compression/import_etc2_astc=true
+rendering/lights_and_shadows/positional_shadow/atlas_size=4096
+rendering/lights_and_shadows/directional_shadow/size=4096
+rendering/environment/defaults/default_clear_color=Color(0.03, 0.06, 0.14, 1)
