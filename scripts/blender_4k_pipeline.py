@@ -584,7 +584,7 @@ def bake_untextured_hero_cycles(in_path, bake_res):
 
         bake_uv = mesh.uv_layers.get("BakeUV") or mesh.uv_layers.new(name="BakeUV")
         mesh.uv_layers.active = bake_uv
-        mesh.uv_layers.active_render = bake_uv
+        bake_uv.active_render = True
         bpy.ops.object.select_all(action="DESELECT")
         obj.select_set(True)
         bpy.context.view_layer.objects.active = obj
@@ -649,8 +649,11 @@ def bake_untextured_hero_cycles(in_path, bake_res):
     for obj in meshes:
         obj.select_set(True)
     bpy.context.view_layer.objects.active = meshes[0]
+    baked_ok = False
     try:
-        bpy.ops.object.bake(type="EMIT", margin=8, use_clear=True)
+        scene.render.bake.margin = 8
+        scene.render.bake.use_clear = True
+        bpy.ops.object.bake(type="EMIT")
         tmp_png = os.path.join(tempfile.mkdtemp(prefix="bake_"), f"{img_name}.jpg")
         baked_img.filepath_raw = tmp_png
         baked_img.file_format = "JPEG"
@@ -658,31 +661,37 @@ def bake_untextured_hero_cycles(in_path, bake_res):
         baked_img.filepath = tmp_png
         baked_img.reload()
         baked_img.pack()
+        baked_ok = True
         print(f"[info] Baked {bake_res}px Cycles AO+Fabric albedo for {os.path.basename(in_path)}")
     except Exception as exc:
-        print(f"[warn] Cycles bake fallback ({exc})")
+        print(f"[warn] Cycles bake fallback to VertexColor ({exc})")
 
-    # Switch shader cleanly back to Principled BSDF wired to baked 2K image
+    # Switch shader cleanly back to Principled BSDF wired to baked 2K image (or BakeCol if fallback)
     for obj in meshes:
         for mat in obj.data.materials:
             nt = mat.node_tree
             nt.nodes.clear()
             out_n = nt.nodes.new("ShaderNodeOutputMaterial")
             bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-            tex = nt.nodes.new("ShaderNodeTexImage")
-            tex.image = baked_img
             bsdf.inputs["Metallic"].default_value = theme["metallic"]
             bsdf.inputs["Roughness"].default_value = theme["roughness"]
-            nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+            if baked_ok:
+                tex = nt.nodes.new("ShaderNodeTexImage")
+                tex.image = baked_img
+                nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+            else:
+                vcol = nt.nodes.new("ShaderNodeVertexColor")
+                vcol.layer_name = "BakeCol"
+                nt.links.new(vcol.outputs["Color"], bsdf.inputs["Base Color"])
             nt.links.new(bsdf.outputs["BSDF"], out_n.inputs["Surface"])
-        # Remove unused vertex colors and older UVs so BakeUV wins cleanly
-        while len(obj.data.uv_layers) > 1:
-            for uv in list(obj.data.uv_layers):
-                if uv.name != "BakeUV":
-                    obj.data.uv_layers.remove(uv)
-                    break
-        if "BakeCol" in obj.data.color_attributes:
-            obj.data.color_attributes.remove(obj.data.color_attributes["BakeCol"])
+        if baked_ok:
+            while len(obj.data.uv_layers) > 1:
+                for uv in list(obj.data.uv_layers):
+                    if uv.name != "BakeUV":
+                        obj.data.uv_layers.remove(uv)
+                        break
+            if "BakeCol" in obj.data.color_attributes:
+                obj.data.color_attributes.remove(obj.data.color_attributes["BakeCol"])
 
 
 def style_materials(kind, in_path, tex_dir, bake_res):

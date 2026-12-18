@@ -1,8 +1,8 @@
 extends SceneTree
 
 func _init() -> void:
-	var gs_script := load("res://scripts/game_state.gd")
-	var gs := gs_script.new()
+	var gs_script: GDScript = load("res://scripts/game_state.gd")
+	var gs: Node = gs_script.new()
 
 	# 1. Verify all 19 Heroes, 3 Weapons GLBs, 4 Vehicle GLBs, and Scenery/Billboards exist in project
 	assert(gs.HEROES.size() == 19, "Expected 19 4K Heroes")
@@ -46,4 +46,5 @@ func _init() -> void:
 	assert(gs.get_ground_height_at(0.0, -32.0) > 1.0)
 
 	print("=== GODOT 4K NATIVE ASSET & PHYSICS CHECK PASSED: 19 Heroes + Vehicles + Weapons + Scenery ===")
+	gs.free()
 	quit(0)

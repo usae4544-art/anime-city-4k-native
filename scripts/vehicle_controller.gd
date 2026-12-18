@@ -71,7 +71,7 @@ func _build_visual() -> void:
 	add_child(pad)
 
 	# Dual Real Mobile SpotLight3D Headlights (activated when player drives or at Night)
-	var head_z := 2.45 if cfg.get("armed", false) else 2.2
+	var head_z := 2.45 if bool(cfg.get("armed", false)) else 2.2
 	left_spot = _make_headlight(Vector3(-0.7, 0.72, head_z))
 	right_spot = _make_headlight(Vector3(0.7, 0.72, head_z))
 	add_child(left_spot)

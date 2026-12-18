@@ -94,9 +94,9 @@ jobs:
             local IN="$1" OUT="$2" KIND="$3" TRIS="$4" TEX="$5" TDIR="${6:-}"
             echo "=== Blender 4K: $(basename "$IN") -> $OUT ==="
             if [ -n "$TDIR" ]; then
-              "$BLENDER" -b --factory-startup --python scripts/blender_4k_pipeline.py -- --input "$IN" --out "$OUT" --kind "$KIND" --max-tris "$TRIS" --max-tex "$TEX" --tex-dir "$TDIR"
+              "$BLENDER" -b --factory-startup --python-exit-code 1 --python scripts/blender_4k_pipeline.py -- --input "$IN" --out "$OUT" --kind "$KIND" --max-tris "$TRIS" --max-tex "$TEX" --tex-dir "$TDIR"
             else
-              "$BLENDER" -b --factory-startup --python scripts/blender_4k_pipeline.py -- --input "$IN" --out "$OUT" --kind "$KIND" --max-tris "$TRIS" --max-tex "$TEX"
+              "$BLENDER" -b --factory-startup --python-exit-code 1 --python scripts/blender_4k_pipeline.py -- --input "$IN" --out "$OUT" --kind "$KIND" --max-tris "$TRIS" --max-tex "$TEX"
             fi
           }
 
