@@ -1,0 +1,8 @@
+.godot/
+*.apk
+*.aab
+build/
+export_presets_local.cfg
+.DS_Store
+__pycache__/
+*.pyc
