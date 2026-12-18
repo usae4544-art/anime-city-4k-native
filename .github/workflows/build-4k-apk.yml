@@ -174,7 +174,11 @@ jobs:
           echo "=== Running GDScript Asset & Physics Verification ==="
           "$GODOT" --headless --path . --script res://scripts/verify_project.gd
           echo "=== Booting Main Scene Headless Smoke Test ==="
-          "$GODOT" --headless --path . --quit-after 8
+          "$GODOT" --headless --path . --quit-after 8 2>&1 | tee /tmp/boot.log
+          if grep -q "SCRIPT ERROR" /tmp/boot.log; then
+            echo "Detected GDScript runtime errors during Main scene boot!"
+            exit 1
+          fi
 
       - name: Setup Android SDK Settings, Keystore & Export Native Signed APK
         run: |

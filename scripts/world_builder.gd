@@ -55,7 +55,6 @@ func _build_ground_and_roads(root: Node3D) -> void:
 	gmesh.mesh = cyl
 	gmesh.material_override = gmat
 	gmesh.position.y = -0.4
-	gmesh.receive_shadow = true
 	root.add_child(gmesh)
 
 	var road_mat := StandardMaterial3D.new()
@@ -69,7 +68,6 @@ func _build_ground_and_roads(root: Node3D) -> void:
 		road.mesh = pm
 		road.material_override = road_mat
 		road.position.y = 0.02
-		road.receive_shadow = true
 		root.add_child(road)
 
 		var stripe_mat := StandardMaterial3D.new()
@@ -128,7 +126,6 @@ func _build_skyscrapers(root: Node3D) -> void:
 		bm.material_override = wmat
 		bm.position = Vector3(float(b["x"]), bh * 0.5, float(b["z"]))
 		bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		bm.receive_shadow = true
 		root.add_child(bm)
 
 		var trim := MeshInstance3D.new()
